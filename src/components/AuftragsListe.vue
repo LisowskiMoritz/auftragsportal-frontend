@@ -8,10 +8,20 @@ interface Auftrag {
   kundenhinweis: string
 }
 
+const apiUrl = 'https://auftragsportal-backend.onrender.com/auftraege'
+
 const auftraege = ref<Auftrag[]>([])
 const ausgewaehlterAuftrag = ref<Auftrag | null>(null)
 const ladeFehler = ref('')
 const laedt = ref(true)
+
+const neueBezeichnung = ref('')
+const neuerStatus = ref('Neu')
+const neuerKundenhinweis = ref('')
+const speichert = ref(false)
+const speicherFehler = ref('')
+const erfolgsmeldung = ref('')
+
 const sortierteAuftraege = computed(() => {
   const reihenfolge: Record<string, number> = {
     Abholbereit: 1,
@@ -28,9 +38,7 @@ const sortierteAuftraege = computed(() => {
 
 onMounted(async () => {
   try {
-    const antwort = await fetch(
-      'https://auftragsportal-backend.onrender.com/auftraege',
-    )
+    const antwort = await fetch(apiUrl)
 
     if (!antwort.ok) {
       throw new Error('Abruf fehlgeschlagen')
@@ -44,6 +52,54 @@ onMounted(async () => {
   }
 })
 
+async function auftragSpeichern() {
+  if (speichert.value) {
+    return
+  }
+
+  speicherFehler.value = ''
+  erfolgsmeldung.value = ''
+
+  if (!neueBezeichnung.value.trim()) {
+    speicherFehler.value = 'Bitte eine Bezeichnung eingeben.'
+    return
+  }
+
+  speichert.value = true
+
+  try {
+    const antwort = await fetch(apiUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        bezeichnung: neueBezeichnung.value.trim(),
+        status: neuerStatus.value,
+        kundenhinweis: neuerKundenhinweis.value.trim(),
+      }),
+    })
+
+    if (!antwort.ok) {
+      throw new Error('Speichern fehlgeschlagen')
+    }
+
+    const gespeicherterAuftrag: Auftrag = await antwort.json()
+    auftraege.value.push(gespeicherterAuftrag)
+
+    neueBezeichnung.value = ''
+    neuerStatus.value = 'Neu'
+    neuerKundenhinweis.value = ''
+    erfolgsmeldung.value =
+      `Auftrag #${gespeicherterAuftrag.id} wurde gespeichert.`
+  } catch {
+    speicherFehler.value =
+      'Speichern fehlgeschlagen. Bitte laden Sie die Seite neu und prüfen Sie vor einem erneuten Versuch, ob der Auftrag bereits vorhanden ist.'
+  } finally {
+    speichert.value = false
+  }
+}
+
 function detailsAnzeigen(auftrag: Auftrag) {
   ausgewaehlterAuftrag.value = auftrag
 }
@@ -51,6 +107,54 @@ function detailsAnzeigen(auftrag: Auftrag) {
 
 <template>
   <section>
+    <form class="auftragsformular" @submit.prevent="auftragSpeichern">
+      <h2>Neuen Auftrag anlegen</h2>
+
+      <label for="bezeichnung">Bezeichnung *</label>
+      <input
+        id="bezeichnung"
+        v-model="neueBezeichnung"
+        type="text"
+        maxlength="255"
+        required
+        :disabled="speichert"
+      />
+
+      <label for="status">Status</label>
+      <select id="status" v-model="neuerStatus" :disabled="speichert">
+        <option>Neu</option>
+        <option>In Bearbeitung</option>
+        <option>Abholbereit</option>
+        <option>Versandt</option>
+        <option>Abgeholt</option>
+      </select>
+
+      <label for="kundenhinweis">Kundenhinweis</label>
+      <textarea
+        id="kundenhinweis"
+        v-model="neuerKundenhinweis"
+        rows="3"
+        maxlength="255"
+        :disabled="speichert"
+      ></textarea>
+
+      <button
+        class="speichern-button"
+        type="submit"
+        :disabled="speichert || laedt || !!ladeFehler"
+      >
+        {{ speichert ? 'Wird gespeichert …' : 'Auftrag speichern' }}
+      </button>
+
+      <p v-if="speicherFehler" class="fehler" role="alert">
+        {{ speicherFehler }}
+      </p>
+
+      <p v-if="erfolgsmeldung" class="erfolg" role="status">
+        {{ erfolgsmeldung }}
+      </p>
+    </form>
+
     <div class="ueberschrift">
       <div>
         <h2>Auftragsübersicht</h2>
@@ -109,7 +213,6 @@ function detailsAnzeigen(auftrag: Auftrag) {
               <button
                 class="details-button"
                 :aria-label="`Details zu Auftrag ${auftrag.id}`"
-                aria-controls="auftragsdetails"
                 @click="detailsAnzeigen(auftrag)"
               >
                 Details
@@ -182,6 +285,60 @@ h2 {
   padding: 8px 14px;
   border-radius: 20px;
   white-space: nowrap;
+}
+
+.auftragsformular {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 32px;
+  padding: 24px;
+  background: white;
+  border: 1px solid #dce3eb;
+  border-radius: 10px;
+}
+
+.auftragsformular h2 {
+  margin-bottom: 8px;
+}
+
+.auftragsformular label {
+  font-weight: bold;
+}
+
+.auftragsformular input,
+.auftragsformular select,
+.auftragsformular textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #aebdcd;
+  border-radius: 6px;
+  font: inherit;
+}
+
+.auftragsformular textarea {
+  resize: vertical;
+}
+
+.speichern-button {
+  align-self: flex-start;
+  padding: 12px 18px;
+  border: none;
+  border-radius: 6px;
+  background: #17324f;
+  color: white;
+  font: inherit;
+  cursor: pointer;
+}
+
+.speichern-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.erfolg {
+  color: #24603b;
 }
 
 .tabelle-container {
@@ -320,7 +477,8 @@ dd {
     min-width: 600px;
   }
 
-  .detailbereich {
+  .detailbereich,
+  .auftragsformular {
     padding: 18px;
   }
 }
